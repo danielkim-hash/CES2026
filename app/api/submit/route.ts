@@ -1,0 +1,3 @@
+import { NextResponse } from "next/server";
+import { getApplicantByRow, saveSubmission } from "@/lib/sheets";
+export async function POST(req:Request){ try{ const body=await req.json(); const { applicantRow, reviewer, recommendation, comments, scores, total } = body; const app = await getApplicantByRow(Number(applicantRow)); if(!app) return NextResponse.json({ ok:false, error:"Applicant not found" }, { status:404 }); await saveSubmission(app, { reviewer, applicantRow:Number(applicantRow), recommendation, comments, scores, total }); return NextResponse.json({ ok:true }); } catch(e:any){ return NextResponse.json({ ok:false, error:e.message }, { status:500 }); } }
