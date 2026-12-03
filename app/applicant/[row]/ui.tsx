@@ -1,65 +1,95 @@
 "use client";
-import React,{useMemo,useState} from "react";
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
+import { recommendations, RUBRIC, weightedTotal, type Recommendation } from "@/lib/rubric";
+import type { Applicant } from "@/lib/sheets";
 import Likert from "@/components/Likert";
 import ScoreCard from "@/components/ScoreCard";
-type Applicant=any; type RubricItem={id:string;label:string;weight:number};
-export default function EvaluationForm({ applicant, rubric }:{ applicant:Applicant; rubric:RubricItem[]; }){
-  const [scores,setScores]=useState<Record<string,number>>({}); const [reviewer,setReviewer]=useState(""); const [recommendation,setRecommendation]=useState<"Recommend"|"Alternate"|"Do Not Recommend">("Recommend"); const [comments,setComments]=useState(""); const [saving,setSaving]=useState(false);
-  const total=useMemo(()=> rubric.reduce((acc,r)=> acc + ((scores[r.id]||0)/5)*r.weight, 0), [scores,rubric]);
-  function setScore(id:string,v:number){ setScores(prev=>({...prev,[id]:v})); }
-  async function handleSubmit(){
-    if(!reviewer) { alert("Please enter your name or email."); return; }
-    const missing=rubric.filter(r=> scores[r.id]===undefined);
-    if(missing.length>0){ alert("Please answer all questions before submitting."); return; }
-    try{
-      setSaving(true);
-      const res=await fetch("/api/submit",{ method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ reviewer, applicantRow: applicant.row, recommendation, comments, scores, total })});
-      const json=await res.json(); if(!json.ok) throw new Error(json.error||"Failed");
-      alert("Review submitted. Thank you!");
-    }catch(e:any){ alert("Error: "+e.message);} finally{ setSaving(false); }
+
+function irbLink(text: string) {
+  try {
+    const url = new URL(text.trim());
+    return url.protocol === "https:" && url.hostname === "drive.google.com" ? url.href : null;
+  } catch { return null; }
+}
+const profile = ["Department", "Rank", "Pronouns", "Email", "Project Type", "Project Status", "Duration", "IRB Required"] as const;
+const narratives = ["Project Description", "Mentorship Philosophy", "Student Recruitment", "Required Qualifications",
+  "Preferred Qualifications", "Student Skillsets Gained"] as const;
+
+export default function EvaluationForm({ applicant }: { applicant: Applicant }) {
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [reviewer, setReviewer] = useState("");
+  const [recommendation, setRecommendation] = useState<Recommendation>("Recommend");
+  const [comments, setComments] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retryOnly, setRetryOnly] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState("");
+  const requestId = useRef("");
+  const sending = useRef(false);
+  const doc = applicant["IRB Documentation"];
+  const docUrl = irbLink(doc);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || saved || sending.current) return;
+    if (!reviewer.trim()) { setMessage("Enter your name or email."); return; }
+    if (Object.keys(scores).length !== RUBRIC.length) { setMessage("Score each question before submitting."); return; }
+    sending.current = true;
+    setSaving(true);
+    setMessage("");
+    try {
+      requestId.current ||= crypto.randomUUID();
+      setRetryOnly(true);
+      const res = await fetch("/api/submit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ applicantRow: applicant.row, applicantKey: applicant.applicantKey,
+          reviewer: reviewer.trim(), recommendation, comments, scores, submissionId: requestId.current })
+      });
+      if ([400, 401, 409].includes(res.status)) setRetryOnly(false);
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "Could not confirm submission. Please retry.");
+      setSaved(true);
+      setMessage("Your review was recorded.");
+    } catch (err) { setMessage(err instanceof Error ? err.message : "Could not confirm submission. Please retry."); }
+    finally { sending.current = false; setSaving(false); }
   }
-  return (<main className="grid md:grid-cols-3 gap-6">
-    <section className="md:col-span-2 space-y-6">
-      <div className="card">
-        <div className="text-sm text-slate-400">Row {applicant.row}</div>
-        <h1 className="text-2xl font-semibold">{applicant["Applicant Name"]||"(No name)"} — {applicant["Department"]}</h1>
-        <div className="mt-4"><div className="text-slate-400 text-sm">Project Title</div><div className="text-lg">{applicant["Project Title"]}</div></div>
-        <div className="mt-4"><div className="text-slate-400 text-sm">Project Description</div><div className="whitespace-pre-line">{applicant["Project Description"]}</div></div>
-        <div className="grid md:grid-cols-2 gap-4 mt-4">
-          <div><div className="text-slate-400 text-sm">Preferred Qualifications</div><div className="whitespace-pre-line">{applicant["Preferred Qualifications"]}</div></div>
-          <div><div className="text-slate-400 text-sm">Required Qualifications</div><div className="whitespace-pre-line">{applicant["Required Qualifications"]}</div></div>
-        </div>
-        <div className="mt-4"><div className="text-slate-400 text-sm">Student Skillsets Gained</div><div className="whitespace-pre-line">{applicant["Student Skillsets Gained"]}</div></div>
-      </div>
-      <div className="card">
-        <h2 className="text-xl font-semibold mb-2">Reviewer</h2>
-        <label className="text-sm text-slate-400">Your name or email</label>
-        <input className="input" value={reviewer} onChange={e=>setReviewer(e.target.value)} placeholder="e.g., robin@university.edu"/>
-        <div className="grid sm:grid-cols-2 gap-4 mt-4">
-          <div><label className="text-sm text-slate-400">Recommendation</label>
-            <select className="select" value={recommendation} onChange={e=>setRecommendation(e.target.value as any)}>
-              <option>Recommend</option><option>Alternate</option><option>Do Not Recommend</option>
-            </select>
-          </div>
-        </div>
-        <div className="mt-4"><label className="text-sm text-slate-400">Comments / Justification</label>
-          <textarea className="textarea min-h-[120px]" value={comments} onChange={e=>setComments(e.target.value)} placeholder="2–3 sentences supporting your recommendation."/>
-        </div>
-      </div>
-      <div className="card">
-        <h2 className="text-xl font-semibold mb-1">Scoring</h2>
-        <p className="text-slate-400 text-sm mb-4">Score each question from 1 (Strongly Disagree) to 5 (Strongly Agree). All eight questions are required.</p>
-        <div className="space-y-6">
-          {rubric.map((r)=>(<div key={r.id} className="border border-slate-700/60 rounded-xl p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div><div className="font-medium">{r.id}. {r.label}</div><div className="text-slate-400 text-sm">Weight: {r.weight}</div></div>
-              <div className="text-slate-400 text-sm">Score: {String(scores[r.id] ?? "-")}</div>
-            </div>
-            <div className="mt-3"><Likert name={r.id} value={scores[r.id]} onChange={(v)=>setScore(r.id,v)}/></div>
-          </div>))}
-        </div>
-      </div>
-    </section>
-    <aside className="space-y-6"><ScoreCard total={total} max={100} onSubmit={handleSubmit} saving={saving}/></aside>
-  </main>);
+
+  return <main>
+    <Link className="back" href="/">← All applications</Link>
+    <div className="intro"><p className="eyebrow">2027–28 faculty application</p><h1>{applicant["Applicant Name"]}</h1>
+      <p>{applicant.Department}</p></div>
+    <div className="review-layout"><div>
+      <article className="paper dossier">
+        <p className="eyebrow">Project title</p><h2>{applicant["Project Title"]}</h2>
+        <dl className="facts">{profile.filter(key => applicant[key]).map(key =>
+          <div key={key}><dt>{key}</dt><dd>{applicant[key]}</dd></div>)}</dl>
+        {doc && <div className="attachment"><b>IRB documentation</b><br/>{docUrl ?
+          <a href={docUrl} target="_blank" rel="noopener noreferrer">Open submitted document ↗</a> : <span className="answer">{doc}</span>}</div>}
+        <div className="keywords"><b>Keywords</b><p>{applicant.Keywords || "No response provided."}</p></div>
+        {narratives.map(field => <section className="narrative" key={field}>
+          <h3>{field === "Student Skillsets Gained" ? "Skills acquired" : field}</h3>
+          <p className="answer">{applicant[field] || "No response provided."}</p>
+        </section>)}
+      </article>
+      <form id="review-form" className="paper review-form" onSubmit={submit}>
+        <h2>Committee evaluation</h2>
+        <fieldset className="inputs" disabled={saved || saving || retryOnly}>
+          <div className="two-col"><label>Your name or email<input value={reviewer} maxLength={300} required onChange={e => setReviewer(e.target.value)} /></label>
+          <label>Recommendation<select value={recommendation} onChange={e => setRecommendation(e.target.value as Recommendation)}>
+            {recommendations.map(item => <option key={item}>{item}</option>)}
+          </select></label></div>
+          <label>Comments / justification<textarea rows={4} maxLength={10000} value={comments} onChange={e => setComments(e.target.value)} /></label>
+          <h3>Scoring</h3><p className="quiet">Score all eight questions from 1 (strongly disagree) to 5 (strongly agree).</p>
+          {RUBRIC.map(r => <fieldset className="question" key={r.id}>
+            <legend><span>{r.id} · {r.weight} points</span>{r.label}</legend>
+            <Likert name={r.id} value={scores[r.id]} onChange={v => setScores(prev => ({ ...prev, [r.id]: v }))} />
+          </fieldset>)}
+        </fieldset>
+        {message && <p role="status" className="notice">{message}</p>}
+        {saved && <Link className="back" href="/">Return to all applications →</Link>}
+      </form>
+    </div><div className="side"><ScoreCard total={weightedTotal(scores)} count={Object.keys(scores).length} saving={saving} saved={saved} />
+    {message && <p className="side-message" aria-live="polite">{message}</p>}</div></div>
+  </main>;
 }
