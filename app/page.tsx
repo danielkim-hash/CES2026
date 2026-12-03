@@ -1,16 +1,18 @@
 import Link from "next/link";
-async function fetchApplicants(){ const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL || ""}/api/applicants`, { cache: "no-store" }); const json = await res.json(); if(!json.ok) throw new Error(json.error || "Failed"); return json.data as any[]; }
-export default async function Page(){
-  const data = await fetchApplicants();
-  return (<main className="space-y-4">
-    <div className="card"><h1 className="text-xl font-semibold mb-1">Applicants</h1><p className="text-slate-400 text-sm">Click to evaluate.</p></div>
-    <div className="grid md:grid-cols-3 gap-4">{data.map((x:any)=>(
-      <Link key={x.row} href={`/applicant/${x.row}`} className="card hover:border-slate-400">
-        <div className="text-sm text-slate-400">Row {x.row}</div>
-        <div className="text-lg font-semibold">{x["Applicant Name"]||"(No name)"}</div>
-        <div className="text-slate-300">{x["Department"]}</div>
-        <div className="text-slate-400 line-clamp-2 mt-2">{x["Project Title"]}</div>
-      </Link>
-    ))}</div>
-  </main>);
+import Access from "@/components/Access";
+import { hasAccess } from "@/lib/access";
+import { getApplicants } from "@/lib/sheets";
+export const dynamic = "force-dynamic";
+export default async function Page({ searchParams }: { searchParams: { access?: string } }) {
+  if (!hasAccess()) return <Access path="/" retry={searchParams.access === "retry"} />;
+  const people = await getApplicants();
+  return <main>
+    <div className="intro"><p className="eyebrow">2027–28 faculty applications</p><h1>Emerging Scholars</h1>
+      <p>Select an application to read the proposal and complete its review.</p></div>
+    <div className="section-heading"><h2>Faculty applications</h2><span>{people.length} applicants</span></div>
+    <div className="roster">{people.map(person => <Link className="roster-entry" prefetch={false} key={person.applicantKey} href={'/applicant/' + person.row}>
+      <div><p className="department">{person.Department}</p><h3>{person["Applicant Name"]}</h3>
+      <p className="project-title">{person["Project Title"]}</p></div><span className="arrow" aria-hidden="true">↗</span>
+    </Link>)}</div>
+  </main>;
 }

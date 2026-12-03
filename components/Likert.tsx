@@ -1,15 +1,7 @@
-"use client";
-import React from "react";
-type Props={name:string;value:number|undefined;onChange:(v:number)=>void;labels?:[string,string,string,string,string]};
-export default function Likert({name,value,onChange,labels}:Props){
-  const levels=[1,2,3,4,5]; const labelMap=labels||["Strongly Disagree","Disagree","Neutral","Agree","Strongly Agree"];
-  return (<div className="space-y-2">
-    <div className="flex items-center gap-2">{levels.map((n,i)=>(
-      <label key={n} className="flex flex-col items-center justify-center px-1">
-        <input type="radio" name={name} value={n} checked={value===n} onChange={()=>onChange(n)} className="peer sr-only"/>
-        <div className="btn w-12 justify-center peer-checked:bg-blue-500 peer-checked:text-white">{n}</div>
-        <div className="text-xs text-slate-400 mt-1">{labelMap[i]}</div>
-      </label>
-    ))}</div>
-  </div>);
+const levels = ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"];
+export default function Likert({ name, value, onChange }: { name: string; value?: number; onChange: (n: number) => void }) {
+  return <div className="levels">{levels.map((label, i) => <label key={label}>
+    <input type="radio" name={name} value={i + 1} checked={value === i + 1} onChange={() => onChange(i + 1)} required />
+    <span className="number">{i + 1}</span><span className="scale-label">{label}</span>
+  </label>)}</div>;
 }

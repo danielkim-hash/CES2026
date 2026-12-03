@@ -1,3 +1,14 @@
 import { NextResponse } from "next/server";
+import { hasAccess } from "@/lib/access";
 import { getApplicantByRow } from "@/lib/sheets";
-export async function GET(_:Request,{params}:{params:{row:string}}){ try{ const row=parseInt(params.row,10); const data=await getApplicantByRow(row); if(!data) return NextResponse.json({ ok:false, error:"Not found" }, { status:404 }); return NextResponse.json({ ok:true, data }); } catch(e:any){ return NextResponse.json({ ok:false, error:e.message }, { status:500 }); } }
+export const dynamic = "force-dynamic";
+export async function GET(_: Request, { params }: {params: { row: string }}) {
+  if (!hasAccess()) return NextResponse.json({ ok: false }, { status: 401 });
+  try {
+    const person = await getApplicantByRow(Number(params.row));
+    if (!person) return NextResponse.json({ ok: false, error: "Application not found." }, { status: 404 });
+    return NextResponse.json({ ok: true, data: person }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Could not load this application." }, { status: 503 });
+  }
+}
